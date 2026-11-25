@@ -7,7 +7,7 @@
  * zero side effects.
  *
  * eval.ts builds the system prompt by calling buildSystemPrompt with
- * the brief content loaded by brief.ts (from Postgres in production,
+ * the brief content loaded by brief.ts (from R2 in production,
  * the file on disk locally). The audit prep script reads PROFILE_BRIEF.md from
  * disk directly and calls buildSystemPrompt with that.
  *

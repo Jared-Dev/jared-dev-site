@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { sql } from "drizzle-orm";
-import { guardDb, guardDbAfter } from "@/lib/db/guard";
+import { after } from "next/server";
+import { cfEnv } from "@/lib/cf";
 
 /**
- * URL/content-keyed cache of bot responses.
+ * URL/content-keyed cache of bot responses, in Workers KV (binding
+ * `CACHE`).
  *
- * Keyed by (prompt_hash, content_hash) where:
+ * Keyed by (prompt hash, content hash) where:
  *  - promptHash captures the entire eval system prompt (which already
  *    includes the brief). Any edit to the brief OR the system prompt
  *    prose in fit-prompt.ts produces a new promptHash, so all prior
@@ -16,11 +17,12 @@ import { guardDb, guardDbAfter } from "@/lib/db/guard";
  *    and we re-evaluate.
  *
  * TTL is a week. Long because freshness is enforced by the content hash,
- * not by the clock; the TTL (expires_at, swept by the maintenance cron)
- * just keeps dead entries from accumulating indefinitely.
+ * not by the clock; KV's own expiry just keeps dead entries from piling
+ * up, so nothing needs to sweep them.
  *
- * Stored in Postgres (response_cache) and fail-open: with the database
- * down, a lookup is a miss and a write is dropped.
+ * KV is eventually consistent (a write can take up to ~60s to be visible
+ * in other locations), which only means an occasional extra miss. It's
+ * fail-open like the database: any KV error is a miss, a dropped write.
  *
  * The cache only applies on the FIRST turn of a fresh session (no
  * conversation history). Follow-up questions go through the live model
@@ -28,6 +30,7 @@ import { guardDb, guardDbAfter } from "@/lib/db/guard";
  */
 
 const RESPONSE_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60;
+const KEY_PREFIX = "fit-response";
 
 const promptHashes = new Map<string, string>();
 
@@ -50,44 +53,63 @@ export function contentHash(input: string): string {
   return shortHash(input);
 }
 
+function cacheKey(ph: string, ch: string): string {
+  return `${KEY_PREFIX}:${ph}:${ch}`;
+}
+
+function warn(label: string, err: unknown): void {
+  console.warn(
+    `[response-cache] ${label} failed: ${err instanceof Error ? err.message : String(err)}`,
+  );
+}
+
 export async function getCachedResponse(
   input: string,
   systemPrompt: string,
 ): Promise<{ response: string; contentHash: string; promptHash: string } | null> {
   const ph = promptHash(systemPrompt);
   const ch = contentHash(input);
-  const response = await guardDb("getCachedResponse", null, async (d) => {
-    const { rows } = (await d.execute(sql`
-      SELECT response FROM response_cache
-      WHERE prompt_hash = ${ph} AND content_hash = ${ch} AND expires_at > now()
-    `)) as unknown as { rows: Array<{ response: string }> };
-    return rows[0]?.response ?? null;
-  });
-  if (!response) return null;
-  return { response, contentHash: ch, promptHash: ph };
+  try {
+    const { CACHE } = await cfEnv();
+    const response = await CACHE.get(cacheKey(ph, ch));
+    return response ? { response, contentHash: ch, promptHash: ph } : null;
+  } catch (err) {
+    warn("get", err);
+    return null;
+  }
 }
 
-/** Upserts after the response is sent. `response` may resolve later (a stream). */
+/**
+ * Stores after the response is sent (Next's `after` → ctx.waitUntil).
+ * `response` may resolve later (a stream); if it rejects or is empty,
+ * nothing is stored. Outside a request scope (tests) it runs now. Never
+ * rejects.
+ */
 export function setCachedResponseAfter(
   input: string,
   systemPrompt: string,
   response: Promise<string>,
 ): Promise<void> {
-  const ph = promptHash(systemPrompt);
-  const ch = contentHash(input);
-  return guardDbAfter(
-    "setCachedResponse",
-    async (d) => {
-      const text = await response;
-      if (!text) return;
-      await d.execute(sql`
-        INSERT INTO response_cache (prompt_hash, content_hash, response, expires_at)
-        VALUES (${ph}, ${ch}, ${text},
-                now() + make_interval(secs => ${RESPONSE_CACHE_TTL_SECONDS}))
-        ON CONFLICT (prompt_hash, content_hash) DO UPDATE
-          SET response = excluded.response, expires_at = excluded.expires_at
-      `);
-    },
-    response,
-  );
+  const key = cacheKey(promptHash(systemPrompt), contentHash(input));
+  const run = async () => {
+    let text: string;
+    try {
+      text = await response;
+    } catch {
+      return;
+    }
+    if (!text) return;
+    try {
+      const { CACHE } = await cfEnv();
+      await CACHE.put(key, text, { expirationTtl: RESPONSE_CACHE_TTL_SECONDS });
+    } catch (err) {
+      warn("put", err);
+    }
+  };
+  try {
+    after(run);
+    return Promise.resolve();
+  } catch {
+    return run();
+  }
 }

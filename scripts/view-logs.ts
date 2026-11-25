@@ -1,3 +1,4 @@
+import "./remote-d1";
 import { recentEvents } from "../src/lib/state";
 
 async function main() {

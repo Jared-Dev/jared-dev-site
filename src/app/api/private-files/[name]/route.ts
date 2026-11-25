@@ -7,8 +7,8 @@
  * and `pnpm run private:upload` (scripts/private-sync.ts).
  *
  * Both methods require `Authorization: Bearer <PRIVATE_UPLOAD_SECRET>`
- * (same value in Vercel and .env.local); every request is refused while
- * it's unset or short.
+ * (same value as a Worker secret and in .env.local); every request is
+ * refused while it's unset or short.
  *
  * GET returns the stored bytes with `ETag: "<sha256>"`.
  *
@@ -18,12 +18,12 @@
  * machine can't silently overwrite newer content from another:
  *   If-Match: "<sha256>"  the version this upload was based on
  *   If-None-Match: *      create only
- * A mismatch is 412 with the current hash; omit both to force. This
- * instance serves a new copy immediately; other warm instances pick it
- * up within five minutes (see private-files.ts).
+ * A mismatch is 412 with the current hash; omit both to force. Stored
+ * in R2. This isolate serves a new copy immediately; other warm isolates
+ * pick it up within five minutes (see private-files.ts).
  */
 
-import { isAuthorizedBearer } from "@/lib/cron-auth";
+import { isAuthorizedBearer } from "@/lib/bearer-auth";
 import {
   InvalidPrivateFileError,
   privateFileByName,
@@ -35,8 +35,8 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Vercel caps request bodies at 4.5 MB; stay under it with a clear error. */
-const MAX_BYTES = 4 * 1024 * 1024;
+/** Far above either file; refuses anything absurd with a clear error. */
+const MAX_BYTES = 10 * 1024 * 1024;
 
 type Ctx = RouteContext<"/api/private-files/[name]">;
 
@@ -86,7 +86,7 @@ export async function GET(req: Request, ctx: Ctx) {
     });
   } catch (err) {
     console.error(`[private-files] read "${r.file.name}" failed:`, err);
-    return error(503, "Database unavailable.");
+    return error(503, "Storage unavailable.");
   }
 }
 
@@ -119,6 +119,6 @@ export async function PUT(req: Request, ctx: Ctx) {
   } catch (err) {
     if (err instanceof InvalidPrivateFileError) return error(422, err.message);
     console.error(`[private-files] store "${r.file.name}" failed:`, err);
-    return error(503, "Database unavailable. Nothing was changed.");
+    return error(503, "Storage unavailable. Nothing was changed.");
   }
 }

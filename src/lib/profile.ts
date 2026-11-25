@@ -3,7 +3,7 @@
  *
  * These are sync, dependency-free, and safe to import from prerendered
  * pages (homepage, layout, etc). The actual brief content is loaded
- * separately (from Postgres, or the local file in dev) by `@/lib/brief`,
+ * separately (from R2, or the local file in dev) by `@/lib/brief`,
  * which must only be imported from serverless routes.
  *
  * Recommendation letters live in `@/lib/recommendations` as a typed

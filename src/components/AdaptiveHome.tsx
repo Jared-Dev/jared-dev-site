@@ -394,11 +394,12 @@ const TECH_BEFORE_JEV = [
   "Anthropic Claude",
 ];
 const TECH_AFTER_JEV = [
-  "Postgres",
-  "Drizzle",
+  "Cloudflare Workers",
+  "D1",
+  "KV",
+  "R2",
   "Turnstile",
   "pnpm",
-  "Vercel",
 ];
 
 /**
@@ -423,15 +424,16 @@ function StackSection({ jevEnabled }: { jevEnabled: boolean }) {
         {jevEnabled &&
           " TypeSafe's Jev, a decision model rather than a text generator, reads each message first and drives the live thinking trace you see while Claude works."}{" "}
         Identity state, the three-strike cooldown ladder, and the
-        suspicious-input log live in Postgres via Drizzle, and every query
-        fails open: if the database goes down, the site keeps working.
-        Cloudflare Turnstile gates anything that touches contact details or
-        API calls. Installs
+        suspicious-input log live in Cloudflare D1, and every query fails
+        open: if the database goes down, the site keeps working. A repeat
+        job description is answered from a Workers KV cache, and the
+        private brief and resume sit in R2. Cloudflare Turnstile gates
+        anything that touches contact details or API calls. Installs
         go through pnpm with a 14-day minimum release age, so a freshly
         published package, compromised or not, waits two weeks before it
-        can reach a build. Hosted on Vercel on Node 26, with Web Analytics
-        for cookieless page views and Speed Insights tracking real-user
-        Core Web Vitals.
+        can reach a build. Runs on Cloudflare Workers via OpenNext, with
+        Web Analytics for cookieless page views and real-user Core Web
+        Vitals.
       </p>
       <div className={pageStyles.techStrip}>
         {tech.map((t) => (

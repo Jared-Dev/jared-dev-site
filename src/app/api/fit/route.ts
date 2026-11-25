@@ -96,8 +96,8 @@ async function handleFit(
 
   const idHash = hashIdentity(clientIp(req), req.headers.get("user-agent"));
 
-  // In parallel: the system prompt (brief from Postgres, cached per
-  // instance, so free when warm) and one round trip that upserts the
+  // In parallel: the system prompt (brief from R2, cached per
+  // isolate, so free when warm) and one round trip that upserts the
   // session, reads the identity's lockout, and loads recent history.
   // The turn context is fail-open (database down: fresh, unlocked
   // session, no history); the prompt is required.

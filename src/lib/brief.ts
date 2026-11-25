@@ -4,7 +4,7 @@ import { BRIEF_FILE, loadPrivateFile } from "@/lib/private-files";
  * The Fit Bot's source-of-truth brief, Part 2 only.
  *
  * PROFILE_BRIEF.md is gitignored (comp floor, honest gaps). Production
- * reads it from Postgres (uploaded by `pnpm run private:upload`); local
+ * reads it from R2 (uploaded by `pnpm run private:upload`); local
  * dev reads the file on disk. Cached and revalidated per instance; see
  * private-files.ts.
  */

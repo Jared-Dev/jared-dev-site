@@ -16,7 +16,7 @@
  *
  * Library choices:
  *  - unpdf for PDF: ESM, serverless-friendly, no native binaries.
- *    Built on a vendored pdf.js. Works on Vercel out of the box.
+ *    Built on a vendored pdf.js. Runs in Workers as-is.
  *  - mammoth for DOCX: well-maintained, returns raw text without
  *    the ZIP-XML mess of the docx format.
  */
@@ -73,13 +73,12 @@ async function extractPdf(bytes: Uint8Array): Promise<string> {
 }
 
 async function extractDocx(bytes: Uint8Array): Promise<string> {
-  // mammoth wants a node Buffer or { buffer: ArrayBuffer }; we hand it the
-  // ArrayBuffer slice that backs our Uint8Array.
-  const arrayBuffer = bytes.buffer.slice(
-    bytes.byteOffset,
-    bytes.byteOffset + bytes.byteLength,
-  ) as ArrayBuffer;
-  const result = await mammoth.extractRawText({ arrayBuffer });
+  // mammoth's server build (what Next and the Worker bundle) only accepts
+  // { buffer } or { path }; { arrayBuffer } is its browser build's option
+  // and fails here with "Could not find file in options". A Buffer view
+  // over the same memory, no copy.
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const result = await mammoth.extractRawText({ buffer });
   return result.value;
 }
 

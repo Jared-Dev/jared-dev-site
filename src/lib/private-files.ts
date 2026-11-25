@@ -5,22 +5,25 @@
  *
  * The plaintext files are gitignored working copies at the repo root.
  * `pnpm run private:upload` (also run by the pre-push hook) PUTs them to
- * /api/private-files/[name], which validates and stores them in
- * Postgres (private_files); production reads them from there. Local dev
- * reads the file on disk when present, so edits show up immediately.
+ * /api/private-files/[name], which validates and stores them in R2
+ * (binding PRIVATE_FILES, a private bucket); production reads them from
+ * there. Local dev reads the file on disk when present, so edits show up
+ * immediately.
  *
- * Each instance keeps the bytes in memory and revalidates at most every
- * REFRESH_MS in the background: the check selects only the SHA-256 and
- * pulls the bytes only when they changed, so an update goes live within
- * a few minutes without a deploy, and a database blip during a refresh
- * keeps serving the last good copy. A failed first load isn't cached,
- * so the next request retries.
+ * Each isolate keeps the bytes in memory and revalidates at most every
+ * REFRESH_MS in the background: the check is a conditional GET on the
+ * object's ETag, which transfers no body unless the object changed, so
+ * an update goes live within a few minutes without a deploy, and an R2
+ * blip during a refresh keeps serving the last good copy. A failed first
+ * load isn't cached, so the next request retries.
+ *
+ * Each object carries its SHA-256 in custom metadata; that's the version
+ * the sync CLI compares (ETag header on the endpoint, .private-sync.json).
  */
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { sql } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { cfEnv } from "@/lib/cf";
 import { sha256Hex, type PrivateFile } from "@/lib/private-file-defs";
 
 export {
@@ -37,47 +40,57 @@ const REFRESH_MS = 5 * 60 * 1000;
 
 interface Entry {
   bytes: Buffer | null;
-  sha256: string | null;
+  /** R2's ETag for `bytes`, for the conditional revalidation. */
+  etag: string | null;
   checkedAt: number;
   pending: Promise<Buffer> | null;
 }
 
 const entries = new Map<string, Entry>();
 
+async function bucket(): Promise<R2Bucket> {
+  const { PRIVATE_FILES } = await cfEnv();
+  if (!PRIVATE_FILES) throw new Error("R2 binding PRIVATE_FILES is not configured");
+  return PRIVATE_FILES;
+}
+
+function storedSha(obj: R2Object, bytes?: Uint8Array): string {
+  return obj.customMetadata?.sha256 ?? (bytes ? sha256Hex(bytes) : "");
+}
+
 function readPlain(file: PrivateFile): Buffer | null {
   // Dev only (see fetchLatest). turbopackIgnore keeps the tracer from
   // pulling the whole project, including these gitignored files, into
-  // the production function.
+  // the production bundle.
   const path = join(/*turbopackIgnore: true*/ process.cwd(), file.plain);
   return existsSync(path) ? readFileSync(path) : null;
 }
 
 /**
- * The current bytes. With a known hash, the row's data is only selected
- * when the stored hash differs, so an unchanged check moves ~64 bytes.
+ * The current bytes. With a cached copy, the GET is conditional on its
+ * ETag, so an unchanged check returns metadata only.
  */
 async function fetchLatest(file: PrivateFile, entry: Entry): Promise<Buffer> {
   if (process.env.NODE_ENV !== "production") {
     const local = readPlain(file);
     if (local) return local;
   }
-  const d = await db();
-  const known = entry.sha256 ?? "";
-  const { rows } = (await d.execute(sql`
-    SELECT sha256, CASE WHEN sha256 <> ${known} THEN data END AS data
-    FROM private_files WHERE name = ${file.name}
-  `)) as unknown as { rows: Array<{ sha256: string; data: Uint8Array | null }> };
-  const row = rows[0];
-  if (!row) {
+  const b = await bucket();
+  const obj =
+    entry.bytes && entry.etag
+      ? await b.get(file.name, { onlyIf: { etagDoesNotMatch: entry.etag } })
+      : await b.get(file.name);
+  if (!obj) {
     throw new Error(
-      `private_files has no "${file.name}" row. Run \`pnpm run private:upload\`.`,
+      `R2 has no "${file.name}" object. Run \`pnpm run private:upload\`.`,
     );
   }
-  if (!row.data && entry.bytes) return entry.bytes; // unchanged
-  const bytes = Buffer.from(row.data!);
+  // A failed etagDoesNotMatch returns the metadata only, same ETag.
+  if (entry.bytes && obj.etag === entry.etag) return entry.bytes; // unchanged
+  const bytes = Buffer.from(await (obj as R2ObjectBody).arrayBuffer());
   const problem = file.validate(bytes);
   if (problem) throw new Error(`${file.name}: ${problem}`);
-  entry.sha256 = row.sha256;
+  entry.etag = obj.etag;
   return bytes;
 }
 
@@ -99,7 +112,7 @@ function refresh(file: PrivateFile, entry: Entry): Promise<Buffer> {
 export function loadPrivateFile(file: PrivateFile): Promise<Buffer> {
   let entry = entries.get(file.name);
   if (!entry) {
-    entry = { bytes: null, sha256: null, checkedAt: 0, pending: null };
+    entry = { bytes: null, etag: null, checkedAt: 0, pending: null };
     entries.set(file.name, entry);
   }
   if (entry.bytes) {
@@ -134,9 +147,13 @@ export type StoreResult =
 
 /**
  * Validates and stores new content (the upload endpoint). Updates this
- * instance's copy immediately; others pick it up on their next refresh.
+ * isolate's copy immediately; others pick it up on their next refresh.
  * Uploading content identical to what's stored always succeeds as a
  * no-op, whatever the precondition.
+ *
+ * The precondition is checked against a HEAD, and the PUT is then
+ * conditional on that HEAD's ETag, so a write that lands in between is
+ * reported as a conflict rather than overwritten.
  */
 export async function storePrivateFile(
   file: PrivateFile,
@@ -146,57 +163,49 @@ export async function storePrivateFile(
   const problem = file.validate(bytes);
   if (problem) throw new InvalidPrivateFileError(problem);
   const sha256 = sha256Hex(bytes);
-  const allowUpdate = pre.ifNoneMatch
-    ? sql`false`
-    : pre.ifMatch
-      ? sql`private_files.sha256 = ${pre.ifMatch}`
-      : sql`true`;
-  const d = await db();
-  // One statement: write if allowed and different, and report the stored
-  // hash either way (the inserted/updated row, or the untouched one).
-  const { rows } = (await d.execute(sql`
-    WITH up AS (
-      INSERT INTO private_files (name, data, sha256)
-      VALUES (${file.name}, ${bytes}, ${sha256})
-      ON CONFLICT (name) DO UPDATE
-        SET data = excluded.data, sha256 = excluded.sha256, updated_at = now()
-        WHERE private_files.sha256 IS DISTINCT FROM excluded.sha256
-          AND ${allowUpdate}
-      RETURNING sha256
-    )
-    SELECT (SELECT sha256 FROM up) AS written,
-           (SELECT sha256 FROM private_files WHERE name = ${file.name}) AS current
-  `)) as unknown as {
-    rows: Array<{ written: string | null; current: string | null }>;
-  };
-  const { written, current } = rows[0]!;
-  if (!written && current !== sha256) {
+  const b = await bucket();
+  const head = await b.head(file.name);
+  const current = head ? storedSha(head) : null;
+
+  const remember = (etag: string) =>
+    entries.set(file.name, { bytes, etag, checkedAt: Date.now(), pending: null });
+
+  if (head && current === sha256) {
+    remember(head.etag);
+    return { status: "stored", changed: false, sha256 };
+  }
+  const guarded = Boolean(pre.ifNoneMatch || pre.ifMatch);
+  if (head && (pre.ifNoneMatch || (pre.ifMatch && current !== pre.ifMatch))) {
     return { status: "conflict", current: current ?? "" };
   }
-  entries.set(file.name, {
-    bytes,
+
+  const put = await b.put(file.name, bytes, {
+    ...(guarded && head && { onlyIf: { etagMatches: head.etag } }),
     sha256,
-    checkedAt: Date.now(),
-    pending: null,
+    customMetadata: { sha256 },
+    httpMetadata: { contentType: file.contentType },
   });
-  return { status: "stored", changed: written !== null, sha256 };
+  if (!put) {
+    // Someone else wrote between the HEAD and the PUT.
+    const now = await b.head(file.name);
+    return { status: "conflict", current: now ? storedSha(now) : "" };
+  }
+  remember(put.etag);
+  return { status: "stored", changed: true, sha256 };
 }
 
 /** The stored copy as-is (the download endpoint), or null if never uploaded. */
 export async function readStoredPrivateFile(
   file: PrivateFile,
 ): Promise<{ bytes: Buffer; sha256: string; updatedAt: string } | null> {
-  const d = await db();
-  const { rows } = (await d.execute(sql`
-    SELECT data, sha256, updated_at::text AS updated_at
-    FROM private_files WHERE name = ${file.name}
-  `)) as unknown as {
-    rows: Array<{ data: Uint8Array; sha256: string; updated_at: string }>;
+  const obj = await (await bucket()).get(file.name);
+  if (!obj) return null;
+  const bytes = Buffer.from(await obj.arrayBuffer());
+  return {
+    bytes,
+    sha256: storedSha(obj, bytes),
+    updatedAt: obj.uploaded.toISOString(),
   };
-  const row = rows[0];
-  return row
-    ? { bytes: Buffer.from(row.data), sha256: row.sha256, updatedAt: row.updated_at }
-    : null;
 }
 
 export class InvalidPrivateFileError extends Error {}

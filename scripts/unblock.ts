@@ -1,3 +1,4 @@
+import "./remote-d1";
 import { clearIdentity, getIdentity } from "../src/lib/state";
 
 async function main() {

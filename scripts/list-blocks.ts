@@ -1,3 +1,4 @@
+import "./remote-d1";
 import { listActiveBlocks } from "../src/lib/state";
 
 async function main() {

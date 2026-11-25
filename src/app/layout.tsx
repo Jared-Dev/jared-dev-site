@@ -3,11 +3,17 @@ import "./globals.css";
 
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { Analytics } from "@vercel/analytics/next";
-import { SpeedInsights } from "@vercel/speed-insights/next";
+import Script from "next/script";
 import { ColorSchemeScript, MantineProvider, mantineHtmlProps } from "@mantine/core";
 import { theme } from "@/theme";
 import { TopNav } from "@/components/TopNav";
+
+/**
+ * Cloudflare Web Analytics site token (site "jareddev.com"). Public by
+ * design: it ships in every page's HTML. Cookieless page views plus
+ * real-user Core Web Vitals, replacing Vercel Analytics + Speed Insights.
+ */
+const CF_WEB_ANALYTICS_TOKEN = "577b83d5cb8f4f8f9400d686225c5735";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -73,13 +79,15 @@ export default function RootLayout({
           <TopNav />
           {children}
         </MantineProvider>
-        {/* Vercel Web Analytics: cookieless page views with route support.
-         * Only logs to the console in dev; reports once deployed to Vercel
-         * with Web Analytics enabled on the project. */}
-        <Analytics />
-        {/* Vercel Speed Insights: real-user Core Web Vitals per route. Same
-         * dev behavior; reports once deployed to Vercel. */}
-        <SpeedInsights />
+        {/* Cloudflare Web Analytics beacon. Production builds only, so
+         * `pnpm dev` traffic never lands in the dashboard. */}
+        {process.env.NODE_ENV === "production" && (
+          <Script
+            src="https://static.cloudflareinsights.com/beacon.min.js"
+            data-cf-beacon={JSON.stringify({ token: CF_WEB_ANALYTICS_TOKEN })}
+            strategy="afterInteractive"
+          />
+        )}
       </body>
     </html>
   );

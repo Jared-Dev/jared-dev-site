@@ -1,3 +1,4 @@
+import "./remote-d1";
 import { recentUsage, type UsageRecord } from "../src/lib/usage-log";
 
 interface Bucket {

@@ -1,16 +1,16 @@
-import { sql } from "drizzle-orm";
 import { db, type Db } from "@/lib/db";
 import { guardDbAfter } from "@/lib/db/guard";
+import { USAGE_LOG_LIMIT } from "@/lib/retention";
+
+export { USAGE_LOG_LIMIT };
 
 /**
- * Per-request Anthropic usage record. Written to Postgres (usage_log)
+ * Per-request Anthropic usage record. Written to D1 (usage_log)
  * after the response on every Anthropic call (classifier + main eval),
  * fail-open. Capped at USAGE_LOG_LIMIT rows by the maintenance cron.
  * Used by the `pnpm run usage-stats` CLI to understand cache hit rate,
  * cost, and whether the current TTL choice is paying off.
  */
-
-export const USAGE_LOG_LIMIT = 10_000;
 
 export enum AnthropicModel {
   Sonnet46 = "sonnet-4-6",
@@ -114,13 +114,25 @@ export function buildUsageRecord(input: UsageInput): UsageRecord {
 }
 
 function insertUsage(d: Db, record: UsageRecord) {
-  return d.execute(sql`
-    INSERT INTO usage_log (kind, model, ttl, cache_write_tokens, cache_read_tokens,
-                           input_tokens, output_tokens, cost_usd, status)
-    VALUES (${record.kind}, ${record.model}, ${record.ttl}, ${record.cacheWriteTokens},
-            ${record.cacheReadTokens}, ${record.inputTokens}, ${record.outputTokens},
-            ${record.costUsd}, ${record.status})
-  `);
+  return d
+    .prepare(
+      `INSERT INTO usage_log (created_at, kind, model, ttl, cache_write_tokens,
+                              cache_read_tokens, input_tokens, output_tokens, cost_usd, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      record.timestamp,
+      record.kind,
+      record.model,
+      record.ttl,
+      record.cacheWriteTokens,
+      record.cacheReadTokens,
+      record.inputTokens,
+      record.outputTokens,
+      record.costUsd,
+      record.status,
+    )
+    .run();
 }
 
 /**
@@ -149,14 +161,16 @@ export function logUsageAfter(usage: Promise<UsageInput>): Promise<void> {
 /** Admin (usage-stats CLI): direct, throws on failure. Newest first. */
 export async function recentUsage(limit = 1000): Promise<UsageRecord[]> {
   const d = await db();
-  const { rows } = (await d.execute(sql`
-    SELECT (extract(epoch FROM created_at) * 1000)::float8 AS ts, kind, model, ttl,
-           cache_write_tokens, cache_read_tokens, input_tokens, output_tokens,
-           cost_usd, status
-    FROM usage_log ORDER BY id DESC LIMIT ${limit}
-  `)) as unknown as { rows: Array<Record<string, unknown>> };
-  return rows.map((r) => ({
-    timestamp: Number(r.ts),
+  const { results } = await d
+    .prepare(
+      `SELECT created_at, kind, model, ttl, cache_write_tokens, cache_read_tokens,
+              input_tokens, output_tokens, cost_usd, status
+       FROM usage_log ORDER BY id DESC LIMIT ?`,
+    )
+    .bind(limit)
+    .all<Record<string, unknown>>();
+  return results.map((r) => ({
+    timestamp: Number(r.created_at),
     kind: r.kind as UsageRecord["kind"],
     model: r.model as AnthropicModel,
     ttl: r.ttl as CacheTtl,

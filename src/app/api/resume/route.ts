@@ -3,7 +3,7 @@
  *
  * The PDF carries the email and phone that /contact keeps behind
  * Turnstile, so it is not in public/ (or in this public repo); it's
- * stored in Postgres (private-files.ts). A visitor gets the
+ * stored in R2 (private-files.ts). A visitor gets the
  * verified-visitor cookie by clearing Turnstile on /contact or in the
  * Fit Tool; without it this route redirects to /contact, where the gate
  * hands out the cookie and a download link.

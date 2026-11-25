@@ -10,7 +10,7 @@
  *   pnpm run private:download -- --force    # overwrite unsynced local edits
  *   ... -- --url http://localhost:3000      # another site (default jareddev.com)
  *
- * Needs PRIVATE_UPLOAD_SECRET in .env.local, matching Vercel. Target:
+ * Needs PRIVATE_UPLOAD_SECRET in .env.local, matching the Worker secret. Target:
  * --url, else PRIVATE_UPLOAD_URL, else https://jareddev.com.
  *
  * Safety, git-style: .private-sync.json (gitignored) records the hash
@@ -145,7 +145,7 @@ async function main(): Promise<number> {
   const secret = process.env.PRIVATE_UPLOAD_SECRET;
   if (!secret || secret.length < 16) {
     console.error(
-      `${tag} PRIVATE_UPLOAD_SECRET is missing in .env.local. Copy it from another machine's .env.local (it must match Vercel).`,
+      `${tag} PRIVATE_UPLOAD_SECRET is missing in .env.local. Copy it from another machine's .env.local (it must match the Worker secret).`,
     );
     return 1;
   }

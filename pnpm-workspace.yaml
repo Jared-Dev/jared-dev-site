@@ -18,3 +18,8 @@ allowBuilds:
   sharp: false
   # Native resolver binary for eslint-plugin-import (via eslint-config-next).
   unrs-resolver: true
+  # Cloudflare's Workers runtime (via wrangler): local dev, tests, and
+  # `opennextjs-cloudflare preview`. Same esbuild-style installer: links
+  # the prebuilt @cloudflare/workerd-<platform> binary, verifies its
+  # version, and only downloads if that optional package is missing.
+  workerd: true

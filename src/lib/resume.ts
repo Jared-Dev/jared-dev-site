@@ -4,7 +4,7 @@
  *
  * The PDF carries the email and phone the /contact gate keeps out of
  * the HTML, and this repo is public, so it never ships in git. It lives
- * in Postgres (see private-files.ts) and /api/resume serves it only to a
+ * in R2 (see private-files.ts) and /api/resume serves it only to a
  * visitor holding the verified-visitor cookie.
  */
 

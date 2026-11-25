@@ -1,8 +1,8 @@
 /**
  * Fail-open wrapper for every runtime database call.
  *
- * The database holds only non-critical state (abuse control, chat
- * memory, logs, cache). A database failure must never fail a request,
+ * The database (D1) holds only non-critical state (abuse control, chat
+ * memory, logs). A database failure must never fail a request,
  * so callers pass a fallback and get it back on any error, timeout, or
  * missing configuration.
  *
@@ -55,7 +55,8 @@ export async function guardDb<T>(
 }
 
 /**
- * Run a write after the response is sent (Next's `after`), fail-open.
+ * Run a write after the response is sent (Next's `after`, which OpenNext
+ * maps to the Worker's ctx.waitUntil), fail-open.
  * Must be called during the request. Outside a request scope (CLI
  * scripts, tests) `after` throws, and the write runs immediately.
  *

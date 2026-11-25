@@ -17,11 +17,14 @@ export function hashIdentity(ip: string, userAgent: string | null): string {
 }
 
 /**
- * Resolve client IP from request headers (Vercel sets x-forwarded-for and
- * x-real-ip). Falls back to a sentinel rather than throwing so the rate
- * limiter can still scope on identity hash.
+ * Resolve client IP from request headers. On Cloudflare, CF-Connecting-IP
+ * is set by the edge and can't be spoofed by the client; the forwarded
+ * headers are fallbacks for local dev. Falls back to a sentinel rather
+ * than throwing so the rate limiter can still scope on identity hash.
  */
 export function clientIp(request: Request): string {
+  const cf = request.headers.get("cf-connecting-ip");
+  if (cf) return cf.trim();
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
     return forwarded.split(",")[0]!.trim();

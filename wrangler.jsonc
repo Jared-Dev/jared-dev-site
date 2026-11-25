@@ -1,0 +1,53 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "jared-dev-site",
+	// custom-worker.ts wraps OpenNext's generated .open-next/worker.js and
+	// adds the daily maintenance `scheduled` handler.
+	"main": "custom-worker.ts",
+	"compatibility_date": "2026-11-09",
+	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+	// Served at jared-dev-site.jareddev.workers.dev until jareddev.com is
+	// moved over. To cut over, add:
+	//   "routes": [{ "pattern": "jareddev.com", "custom_domain": true }]
+	"workers_dev": true,
+	"preview_urls": true,
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS"
+	},
+	"observability": {
+		"enabled": true
+	},
+	// Daily maintenance (custom-worker.ts → src/lib/maintenance.ts).
+	"triggers": {
+		"crons": ["17 9 * * *"]
+	},
+	"d1_databases": [
+		{
+			// Fit Tool state: sessions, history, strikes and cooldowns, event
+			// and usage logs. Schema: src/lib/db/schema.ts → drizzle/.
+			"binding": "DB",
+			"database_name": "jared-dev-site",
+			"database_id": "40d1ef6b-f21e-4f4f-a5e6-7ddc52d93372",
+			"migrations_dir": "drizzle"
+		}
+	],
+	"kv_namespaces": [
+		{
+			// First-turn Fit Bot response cache (src/lib/response-cache.ts).
+			"binding": "CACHE",
+			"id": "2b87142b71874d6d895adf5403e0e614"
+		}
+	],
+	"r2_buckets": [
+		{
+			// The brief and the resume (src/lib/private-files.ts).
+			"binding": "PRIVATE_FILES",
+			"bucket_name": "jared-dev-site-private"
+		}
+	],
+	"images": {
+		// next/image optimization (https://opennext.js.org/cloudflare/howtos/image).
+		"binding": "IMAGES"
+	}
+}

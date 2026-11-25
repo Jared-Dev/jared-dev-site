@@ -9,8 +9,10 @@
 import { createHash } from "node:crypto";
 
 export interface PrivateFile {
-  /** Row key in private_files. */
+  /** Object key in the R2 bucket (binding PRIVATE_FILES). */
   name: string;
+  /** Stored as the R2 object's Content-Type. */
+  contentType: string;
   /** Gitignored working copy (repo-root relative). */
   plain: string;
   /** Rejects content that isn't the expected kind of file. */
@@ -30,6 +32,7 @@ export function looksLikePdf(bytes: Uint8Array): boolean {
 
 export const BRIEF_FILE: PrivateFile = {
   name: "brief",
+  contentType: "text/markdown; charset=utf-8",
   plain: "PROFILE_BRIEF.md",
   validate: (bytes) => {
     const text = bytes.toString("utf8");
@@ -47,6 +50,7 @@ export const BRIEF_FILE: PrivateFile = {
 
 export const RESUME_FILE: PrivateFile = {
   name: "resume",
+  contentType: "application/pdf",
   plain: "resume.pdf",
   validate: (bytes) => (looksLikePdf(bytes) ? null : "resume is not a PDF"),
 };
