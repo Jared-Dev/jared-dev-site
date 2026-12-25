@@ -65,15 +65,21 @@ export interface JevNoulAnswer {
 
 export type JevAnswer = JevChoiceAnswer | JevScoreAnswer | JevNoulAnswer;
 
+// Blank counts as unset: the Worker secret exists as an empty placeholder
+// until a key is pasted in.
+function jevApiKey(): string | undefined {
+  return process.env.TYPESAFE_API_KEY?.trim() || undefined;
+}
+
 export function isJevEnabled(): boolean {
-  return Boolean(process.env.TYPESAFE_API_KEY);
+  return jevApiKey() !== undefined;
 }
 
 export async function askJev(
   state: string,
   questions: Record<string, JevQuestion>,
 ): Promise<Record<string, JevAnswer> | null> {
-  const apiKey = process.env.TYPESAFE_API_KEY;
+  const apiKey = jevApiKey();
   if (!apiKey) return null;
 
   try {

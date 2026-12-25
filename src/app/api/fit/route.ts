@@ -21,7 +21,7 @@ import {
   saveTurnAfter,
   type FlagEvent,
 } from "@/lib/state";
-import { CACHE_TTL } from "@/lib/anthropic";
+import { CACHE_TTL, isAnthropicConfigured } from "@/lib/anthropic";
 import { getCachedResponse, setCachedResponseAfter } from "@/lib/response-cache";
 import {
   AnthropicModel,
@@ -78,6 +78,20 @@ async function handleFit(
   const lengthCheck = checkUserInputLength(userInput);
   if (!lengthCheck.ok) {
     return jsonResponse({ kind: "error", message: lengthCheck.message }, 413);
+  }
+
+  // No API key yet (the Worker secret is an empty placeholder until one is
+  // pasted in): say so plainly instead of letting the classifier's failure
+  // path turn every message into an off-topic redirect.
+  if (!isAnthropicConfigured()) {
+    console.error("[fit] ANTHROPIC_API_KEY is not set");
+    return jsonResponse(
+      {
+        kind: "error",
+        message: "The Fit Tool is unavailable right now. Please try again later.",
+      },
+      503,
+    );
   }
 
   // Turnstile once per visitor: a valid verified-visitor cookie skips the

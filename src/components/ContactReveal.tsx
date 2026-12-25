@@ -22,7 +22,7 @@ type RevealState =
   | { status: "idle" }
   | { status: "verifying" }
   | { status: "fetching" }
-  | { status: "revealed"; email: string; phone: string }
+  | { status: "revealed"; email: string | null; phone: string | null }
   | { status: "error"; message: string };
 
 export function ContactReveal() {
@@ -46,8 +46,16 @@ export function ContactReveal() {
         });
         return;
       }
-      const data = (await res.json()) as { email: string; phone: string };
-      setState({ status: "revealed", email: data.email, phone: data.phone });
+      // Either field is null (or absent) while its Worker secret is unset.
+      const data = (await res.json()) as {
+        email?: string | null;
+        phone?: string | null;
+      };
+      setState({
+        status: "revealed",
+        email: data.email || null,
+        phone: data.phone || null,
+      });
     } catch (err) {
       setState({
         status: "error",
@@ -69,59 +77,70 @@ export function ContactReveal() {
   };
 
   if (state.status === "revealed") {
+    const { email, phone } = state;
     return (
       <Paper withBorder radius="md" p="lg">
         <Stack gap="md">
-          <Stack gap={4}>
-            <Text size="xs" c="dimmed" tt="uppercase" fw={500}>
-              Email
+          {!email && !phone && (
+            <Text size="sm" role="status">
+              Contact details aren&apos;t available right now. The resume
+              below is.
             </Text>
-            <Group gap="sm" wrap="nowrap" align="center">
-              <Text size="lg" fw={600}>
-                {state.email}
+          )}
+          {email && (
+            <Stack gap={4}>
+              <Text size="xs" c="dimmed" tt="uppercase" fw={500}>
+                Email
               </Text>
-              <CopyButton value={state.email} timeout={2000}>
-                {({ copied, copy }) => (
-                  <Button variant="subtle" size="xs" onClick={copy}>
-                    {copied ? "Copied" : "Copy"}
-                  </Button>
-                )}
-              </CopyButton>
-              <Button
-                component="a"
-                href={`mailto:${state.email}`}
-                variant="default"
-                size="xs"
-              >
-                Open
-              </Button>
-            </Group>
-          </Stack>
-          <Stack gap={4}>
-            <Text size="xs" c="dimmed" tt="uppercase" fw={500}>
-              Phone (Central Time)
-            </Text>
-            <Group gap="sm" wrap="nowrap" align="center">
-              <Text size="lg" fw={600}>
-                {state.phone}
+              <Group gap="sm" wrap="nowrap" align="center">
+                <Text size="lg" fw={600}>
+                  {email}
+                </Text>
+                <CopyButton value={email} timeout={2000}>
+                  {({ copied, copy }) => (
+                    <Button variant="subtle" size="xs" onClick={copy}>
+                      {copied ? "Copied" : "Copy"}
+                    </Button>
+                  )}
+                </CopyButton>
+                <Button
+                  component="a"
+                  href={`mailto:${email}`}
+                  variant="default"
+                  size="xs"
+                >
+                  Open
+                </Button>
+              </Group>
+            </Stack>
+          )}
+          {phone && (
+            <Stack gap={4}>
+              <Text size="xs" c="dimmed" tt="uppercase" fw={500}>
+                Phone (Central Time)
               </Text>
-              <CopyButton value={state.phone} timeout={2000}>
-                {({ copied, copy }) => (
-                  <Button variant="subtle" size="xs" onClick={copy}>
-                    {copied ? "Copied" : "Copy"}
-                  </Button>
-                )}
-              </CopyButton>
-              <Button
-                component="a"
-                href={`tel:${state.phone.replace(/[^+\d]/g, "")}`}
-                variant="default"
-                size="xs"
-              >
-                Call
-              </Button>
-            </Group>
-          </Stack>
+              <Group gap="sm" wrap="nowrap" align="center">
+                <Text size="lg" fw={600}>
+                  {phone}
+                </Text>
+                <CopyButton value={phone} timeout={2000}>
+                  {({ copied, copy }) => (
+                    <Button variant="subtle" size="xs" onClick={copy}>
+                      {copied ? "Copied" : "Copy"}
+                    </Button>
+                  )}
+                </CopyButton>
+                <Button
+                  component="a"
+                  href={`tel:${phone.replace(/[^+\d]/g, "")}`}
+                  variant="default"
+                  size="xs"
+                >
+                  Call
+                </Button>
+              </Group>
+            </Stack>
+          )}
           <Stack gap={4}>
             <Text size="xs" c="dimmed" tt="uppercase" fw={500}>
               Resume (PDF)

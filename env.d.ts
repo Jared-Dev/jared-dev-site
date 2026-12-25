@@ -15,11 +15,15 @@
 declare namespace NodeJS {
   interface ProcessEnv {
     // Server-only — never inlined into the client bundle.
-    ANTHROPIC_API_KEY: string;
     TURNSTILE_SECRET_KEY: string;
     IP_HASH_SALT: string;
-    CONTACT_EMAIL: string;
-    CONTACT_PHONE: string;
+    // Optional in the type: these Worker secrets start as empty placeholders
+    // (CONFIG_PLACEHOLDERS in wrangler.jsonc), so readers treat missing and
+    // blank alike. /api/fit answers 503 without the key; /api/contact-reveal
+    // returns null for whichever contact detail is unset.
+    ANTHROPIC_API_KEY?: string;
+    CONTACT_EMAIL?: string;
+    CONTACT_PHONE?: string;
     // Optional on purpose: when unset, getRecommenderContacts drops the
     // entry rather than shipping an undefined phone the UI would crash on.
     // Keep these honest so callers are forced to handle the missing case.
@@ -46,6 +50,10 @@ declare namespace NodeJS {
     // Public — Next.js inlines into the client bundle at build time.
     NEXT_PUBLIC_TURNSTILE_SITE_KEY: string;
     NEXT_PUBLIC_CALENDAR_URL?: string;
+
+    // wrangler.jsonc vars read by /api/config-status.
+    CONFIG_PLACEHOLDERS?: string;
+    CONFIG_BASELINE_AT?: string;
   }
 }
 

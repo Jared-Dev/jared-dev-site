@@ -18,8 +18,24 @@ export const CACHE_TTL: CacheTtl =
 
 let cached: Anthropic | undefined;
 
+/**
+ * The API key, or undefined when it's missing or blank. The Worker secret
+ * exists as an empty placeholder until a key is pasted in, and an empty
+ * string must count as unset rather than reach the SDK as a real key.
+ */
+function apiKey(): string | undefined {
+  return process.env.ANTHROPIC_API_KEY?.trim() || undefined;
+}
+
+/** False until ANTHROPIC_API_KEY holds a non-blank value. */
+export function isAnthropicConfigured(): boolean {
+  return apiKey() !== undefined;
+}
+
 export function anthropic(): Anthropic {
   if (cached) return cached;
-  cached = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const key = apiKey();
+  if (!key) throw new Error("ANTHROPIC_API_KEY is not set");
+  cached = new Anthropic({ apiKey: key });
   return cached;
 }

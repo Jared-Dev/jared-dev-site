@@ -111,3 +111,14 @@ describe("resume gate", () => {
     expect(res.status).toBe(503);
   });
 });
+
+describe("contact reveal with placeholder secrets", () => {
+  it("returns null for blank contact details and still mints the cookie", async () => {
+    vi.stubEnv("CONTACT_EMAIL", "");
+    vi.stubEnv("CONTACT_PHONE", "  ");
+    const res = await reveal("good");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ email: null, phone: null });
+    expect(cookiePair(res)).toMatch(/^jared_verified=/);
+  });
+});

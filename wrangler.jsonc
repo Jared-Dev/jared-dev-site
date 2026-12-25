@@ -49,5 +49,12 @@
 	"images": {
 		// next/image optimization (https://opennext.js.org/cloudflare/howtos/image).
 		"binding": "IMAGES"
+	},
+	// Placeholder secrets created empty at CONFIG_BASELINE_AT, for Jared to fill
+	// in on the dashboard. GET /api/config-status reports each one as
+	// "empty", "set" or "test-key" (never the value).
+	"vars": {
+		"CONFIG_PLACEHOLDERS": "ANTHROPIC_API_KEY,TYPESAFE_API_KEY,CONTACT_EMAIL,CONTACT_PHONE,DAVID_PHONE,MALLERIE_PHONE",
+		"CONFIG_BASELINE_AT": "2026-12-25T06:19:34Z"
 	}
 }

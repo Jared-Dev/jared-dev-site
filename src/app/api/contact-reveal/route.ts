@@ -25,10 +25,13 @@ export async function POST(req: Request) {
     );
   }
 
+  // Blank or missing counts as unset (the Worker secrets exist as empty
+  // placeholders until filled in). The client shows only what's present, and
+  // the gate cookie is still minted so the resume stays reachable.
   return jsonResponse(
     {
-      email: process.env.CONTACT_EMAIL,
-      phone: process.env.CONTACT_PHONE,
+      email: process.env.CONTACT_EMAIL?.trim() || null,
+      phone: process.env.CONTACT_PHONE?.trim() || null,
     },
     200,
     gate.setCookie,
