@@ -2,6 +2,7 @@
 
 import Script from "next/script";
 import { useEffect, useRef } from "react";
+import { TURNSTILE_ACTION } from "@/lib/turnstile-action";
 
 declare global {
   interface Window {
@@ -10,6 +11,7 @@ declare global {
         el: HTMLElement | string,
         opts: {
           sitekey: string;
+          action?: string;
           callback: (token: string) => void;
           "error-callback"?: () => void;
           "expired-callback"?: () => void;
@@ -74,6 +76,8 @@ export function Turnstile({
       if (widgetIdRef.current) return;
       widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
+        // Checked by siteverify on the server (lib/turnstile.ts).
+        action: TURNSTILE_ACTION,
         callback: (token) => onVerifyRef.current(token),
         "error-callback": () => onErrorRef.current?.(),
         "expired-callback": () => onExpireRef.current?.(),

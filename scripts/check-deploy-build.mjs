@@ -9,6 +9,7 @@
 // and fails every visitor. Refuse both.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const DIR = ".open-next/assets/_next/static";
 // https://developers.cloudflare.com/turnstile/troubleshooting/testing/
@@ -51,3 +52,30 @@ if (!real) {
   process.exit(1);
 }
 console.log("[check-deploy-build] Turnstile sitekey ok");
+
+// `opennextjs-cloudflare build` copies the values of the local .env files
+// (.env, .env.production, .env.local, ...) into the Worker bundle
+// (.open-next/cloudflare/next-env.mjs), and the Worker falls back to them
+// for any variable that isn't set as a secret. A build made on a dev
+// machine would ship local secrets in the bundle's code (and a dev-only
+// Turnstile test secret, or stale contact details, for anything not yet
+// set on the Worker). Only NEXT_PUBLIC_ values, which are public anyway,
+// may be embedded; everything else belongs in `wrangler secret`.
+const ENV_FILE = ".open-next/cloudflare/next-env.mjs";
+let embedded = [];
+try {
+  const mod = await import(pathToFileURL(ENV_FILE).href);
+  embedded = Object.keys(mod.production ?? {}).filter((k) => !k.startsWith("NEXT_PUBLIC_"));
+} catch (err) {
+  console.error(`[check-deploy-build] FATAL: cannot read ${ENV_FILE} (${err.message}).`);
+  process.exit(1);
+}
+if (embedded.length > 0) {
+  console.error(
+    `[check-deploy-build] FATAL: the build embeds server-side values from local .env files: ${embedded.join(", ")}.\n` +
+      "Build from a clean checkout with no .env files (Workers Builds, or a fresh `git worktree`), passing\n" +
+      "NEXT_PUBLIC_TURNSTILE_SITE_KEY in the environment, and set server values with `wrangler secret`.",
+  );
+  process.exit(1);
+}
+console.log("[check-deploy-build] no server-side .env values embedded");

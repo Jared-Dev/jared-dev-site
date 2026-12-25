@@ -80,6 +80,19 @@ export interface GateResult {
 }
 
 /**
+ * The hostname this request was served on. On Workers the request URL is
+ * the routed hostname (jareddev.com, the workers.dev name), not a
+ * client-chosen value, so it's the trusted expected hostname for a token.
+ */
+function requestHostname(req: Request): string | undefined {
+  try {
+    return new URL(req.url).hostname;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Passes when the request already carries a valid cookie, otherwise
  * verifies the Turnstile token with Cloudflare.
  */
@@ -89,6 +102,10 @@ export async function passGate(
 ): Promise<GateResult> {
   const ok =
     isVerifiedVisitor(req) ||
-    (!!turnstileToken && (await verifyTurnstile(turnstileToken, clientIp(req))));
+    (!!turnstileToken &&
+      (await verifyTurnstile(turnstileToken, {
+        ip: clientIp(req),
+        hostname: requestHostname(req),
+      })));
   return { ok, setCookie: ok ? verifiedVisitorCookie() : null };
 }
