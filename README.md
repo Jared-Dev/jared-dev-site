@@ -77,6 +77,8 @@ Setting up another machine: copy `PRIVATE_UPLOAD_SECRET` from an existing `.env.
 
 Worker secrets (`pnpm exec wrangler secret put <NAME>`): `ANTHROPIC_API_KEY`, `TURNSTILE_SECRET_KEY`, `IP_HASH_SALT`, `CONTACT_EMAIL`, `CONTACT_PHONE`, `MALLERIE_PHONE`, `DAVID_PHONE`, `TYPESAFE_API_KEY`, `PRIVATE_UPLOAD_SECRET`. The Turnstile gate cookie is signed with a key derived from `IP_HASH_SALT`.
 
+Placeholder secrets: `ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY`, `CONTACT_EMAIL`, `CONTACT_PHONE`, `DAVID_PHONE`, `MALLERIE_PHONE` exist on the Worker as empty values, ready to be filled in on the Cloudflare dashboard (Workers & Pages → `jared-dev-site` → Settings → Variables and Secrets). Blank counts as unset. `GET /api/config-status` reports each name listed in the `CONFIG_PLACEHOLDERS` var as `empty`, `set` or `test-key` (a Cloudflare Turnstile testing secret), never the value, alongside `CONFIG_BASELINE_AT` (when the placeholders were created). It is `private, no-store` and `noindex`. While empty: `/api/fit` answers 503, Jev stays off, `/contact` shows only the details that are set, and recommendation cards drop the phone line.
+
 Build variables (inlined into the client at build time, so they must exist where the build runs): `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_CALENDAR_URL`.
 
 After changing bindings in `wrangler.jsonc`, update the `CloudflareEnv` interface in `env.d.ts`; `pnpm cf-typegen` refreshes the Workers runtime types in `worker-runtime.d.ts`.
