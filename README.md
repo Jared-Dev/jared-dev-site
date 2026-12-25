@@ -94,15 +94,25 @@ Workers Builds (Cloudflare dashboard → Workers → `jared-dev-site` → Settin
 | Build variables | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_CALENDAR_URL` |
 | API token | create a new one for this project (not one shared with another Worker); it needs D1 Edit for migrations |
 
-From a machine: `pnpm exec wrangler login`, then `pnpm run deploy`.
+From a machine, build from a clean checkout, never the working copy: `opennextjs-cloudflare build` copies every local `.env*` value into the Worker bundle, and the Worker falls back to them for anything not set as a secret, so `cf:deploy` refuses such a build (`scripts/check-deploy-build.mjs`).
+
+```bash
+pnpm exec wrangler login
+git worktree add --detach ../jds-deploy HEAD && cd ../jds-deploy
+pnpm install --frozen-lockfile
+NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAAAADOhWejD5mfFPTmU pnpm run deploy
+cd - && git worktree remove ../jds-deploy
+```
 
 ## Moving from Vercel (one-time)
 
-1. `pnpm exec wrangler login`.
-2. Set every Worker secret above. `IP_HASH_SALT` and `PRIVATE_UPLOAD_SECRET` must be the **same values Vercel has**: the salt keeps identity hashes (and the imported blocks) valid, and the upload secret is the one in every machine's `.env.local`.
-3. `pnpm run deploy`. The first run creates the D1 tables. The site is then at <https://jared-dev-site.jareddev.workers.dev> (already an allowed Turnstile hostname).
-4. Seed R2: `pnpm run private:upload -- --force --url https://jared-dev-site.jareddev.workers.dev`.
-5. Test there: Fit Tool (paste, URL, PDF, DOCX), /contact reveal, resume download, recommendations.
-6. Cutover: add `jareddev.com` to Cloudflare as a zone and switch the nameservers at the registrar. **Before switching, make sure the imported DNS records include the email records (MX, SPF/DKIM/DMARC TXT) for `@jareddev.com`.** Then add `"routes": [{ "pattern": "jareddev.com", "custom_domain": true }]` to `wrangler.jsonc` and deploy.
-7. Right after traffic moves: `DATABASE_URL=<Vercel Postgres URL> pnpm run db:import-postgres -- --replace-logs` copies blocks, the event log, and the usage log into D1 (`--replace-logs` drops the workers.dev test rows).
-8. Connect Workers Builds (above), then disconnect the Vercel project's Git integration. Once Postgres is retired, delete `scripts/import-postgres.ts` and the `pg` / `@types/pg` dev dependencies.
+What the live Vercel site actually runs is the pre-Postgres build (commit 98f099f, Upstash Redis): the Postgres build failed to deploy (no `DATABASE_URL`), so no production data ever reached Postgres. Its state (strikes, cooldowns, logs) lives in Upstash under the old `IP_HASH_SALT`, which Vercel won't reveal, so it isn't carried over: D1 starts empty and the Worker has a fresh salt.
+
+Done on workers.dev: D1, KV, and R2 created, D1 migrated, brief and resume seeded in R2, Worker deployed with `TURNSTILE_SECRET_KEY`, a fresh `IP_HASH_SALT`, and a fresh `PRIVATE_UPLOAD_SECRET` (also in this machine's `.env.local`; copy it to other machines). The Turnstile widget already allows `jared-dev-site.jareddev.workers.dev`.
+
+Left:
+
+1. Set the remaining secrets: `ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY` (new keys named for this project), `CONTACT_EMAIL`, `CONTACT_PHONE`, `DAVID_PHONE`, `MALLERIE_PHONE`.
+2. Test on <https://jared-dev-site.jareddev.workers.dev>: Fit Tool (paste, URL, PDF, DOCX), /contact reveal, resume download, recommendations.
+3. Cutover: add `jareddev.com` to Cloudflare as a zone and switch the nameservers at Namecheap. **Before switching, make sure the imported DNS records include the email records (MX, SPF/DKIM/DMARC TXT) for `@jareddev.com`.** Then add `"routes": [{ "pattern": "jareddev.com", "custom_domain": true }, { "pattern": "www.jareddev.com", "custom_domain": true }]` to `wrangler.jsonc` and deploy.
+4. Connect Workers Builds (above), then disconnect the Vercel project's Git integration. `scripts/import-postgres.ts` and the `pg` / `@types/pg` dev dependencies can be deleted: there is no production Postgres data to import.

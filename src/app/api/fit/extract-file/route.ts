@@ -34,6 +34,7 @@ function jsonResponse(
     status,
     headers: {
       "Content-Type": "application/json",
+      "Cache-Control": "private, no-store",
       ...(setCookie ? { "Set-Cookie": setCookie } : {}),
     },
   });

@@ -26,6 +26,8 @@ function jsonResponse(
     status: init.status ?? 200,
     headers: {
       "Content-Type": "application/json",
+      // Verification results stay private and uncached.
+      "Cache-Control": "private, no-store",
       ...(init.headers ?? {}),
     },
   });
